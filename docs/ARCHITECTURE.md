@@ -1,0 +1,5 @@
+# Architecture
+
+Browser or SDK → authenticated FastAPI → Store → SQLite. The Store is the sole state machine. Each run starts at PENDING_APPROVAL, moves to READY after exact digest approval, then claims one role at a time as RUNNING and returns to READY or SUCCEEDED. Cancellation is allowed before, between or during steps. Individual claims and completions commit atomically with their events. Provider I/O occurs between transactions; a cancelled run rejects a late response. An interrupted claim requires explicit recovery to FAILED and is not replayed.
+
+The default ATLAS → SCOUT → VERA sequence and other role choices use generic prompt templates. The mock provider is deterministic. Each completed role emits a strict JSON handoff with role, summary, next steps, uncertainties and mode disclosure; malformed or authority-claiming fields fail the run. HTTP provider adapters are mock-tested protocol components, but Alpha rejects live runs and refuses any real HTTP provider transport. Model output cannot approve, select tools or claim verification. Project IDs scope run lookup and memory. This is a single-owner service, not tenant isolation.

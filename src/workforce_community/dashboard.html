@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AUTONVIA Workforce Community</title><style>
+:root{font:16px system-ui;color:#e8eef5;background:#101820}*{box-sizing:border-box}body{max-width:1050px;margin:2rem auto;padding:0 1rem}
+h1{font-size:clamp(1.5rem,4vw,2.4rem)}section{background:#1c2a36;border:1px solid #385166;border-radius:12px;padding:1.3rem;margin:1rem 0}
+input,textarea,button{font:inherit;padding:.65rem;border-radius:6px;border:1px solid #789;background:#f6fafc;color:#15212a}
+input,textarea,select{width:100%;margin:.4rem 0}button{cursor:pointer;margin:.3rem .4rem .3rem 0}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.badge{background:#f4c95d;color:#18212a;padding:.3rem .7rem;border-radius:30px;font-weight:bold}
+.layout{display:grid;grid-template-columns:300px 1fr;gap:1rem}.step{display:inline-block;padding:.4rem;margin:.2rem;background:#385166;border-radius:6px}.done{background:#236151}.active{outline:2px solid #f4c95d}.entry{border-top:1px solid #385166;padding:.5rem;overflow-wrap:anywhere}.entry p{margin:.35rem 0}.entry small{color:#abc2d0}details{margin-top:1rem}summary{cursor:pointer}#digest{overflow-wrap:anywhere;font-size:.85rem}
+@media(max-width:700px){.layout{grid-template-columns:1fr}body{margin:.5rem auto}}
+</style></head><body><h1>AUTONVIA AI Workforce</h1><p class="badge">SIMULATED | No software verification</p>
+<div class="layout"><div>
+<section><h2>Connect</h2><label>Local owner token<input id="token" type="password" autocomplete="off"></label>
+<p>The token stays in this page's memory and is never stored by the browser.</p><button id="load">Load projects</button></section>
+<section><h2>New workflow</h2><label>Project name<input id="name" value="Community demo"></label>
+<label>Objective<textarea id="objective">Draft a project launch checklist</textarea></label>
+<label>Agent sequence<select id="sequence"><option value="ATLAS,SCOUT,VERA">ATLAS -> SCOUT -> VERA</option><option value="PRISM,VERTEX,FORGE,VERA">PRISM -> VERTEX -> FORGE -> VERA</option><option value="AEGIS,RELAY,BRIDGE">AEGIS -> RELAY -> BRIDGE</option><option value="BLOOM,LEDGER">BLOOM -> LEDGER</option></select></label><button id="create">Create run</button></section>
+<section><h2>Projects</h2><div id="projects">Load projects to begin.</div></section><section><h2>Execution history</h2><div id="history">Select a project.</div></section></div><main>
+<section><h2>Run</h2><p id="status">Create or select a run.</p><div id="steps"></div><p id="digest"></p><button id="approve" disabled>Approve exact action</button>
+<button id="advance" disabled>Advance one agent</button><button id="cancel" disabled>Cancel</button><details><summary>Raw run JSON</summary><pre id="output"></pre></details></section>
+<section><h2>Agent handoffs</h2><div id="messages"></div></section><section><h2>Audit timeline</h2><div id="events"></div></section></main></div>
+<script>
+let run,project; const el=id=>document.getElementById(id);
+async function api(path,method='GET',body){const response=await fetch(path,{method,headers:{Authorization:'Bearer '+el('token').value,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw Error(data.detail||'Request failed');return data}
+function show(data){run=data;el('status').textContent=`${data.state} | ${data.mode} | step ${data.step??0} | software verified: false`;
+el('output').textContent=JSON.stringify(data,null,2);el('digest').textContent=data.approval_digest?`Exact digest: ${data.approval_digest}`:'';
+el('approve').disabled=data.state!=='PENDING_APPROVAL'||!data.approval_digest;el('advance').disabled=data.state!=='READY';el('cancel').disabled=!['PENDING_APPROVAL','READY','RUNNING'].includes(data.state);
+el('steps').replaceChildren();(data.roles||[]).forEach((role,index)=>{const s=document.createElement('span');s.className='step '+(index<(data.step||0)?'done':index===(data.step||0)?'active':'');s.textContent=role;el('steps').append(s)});
+el('messages').replaceChildren();(data.messages||[]).forEach(m=>{const d=document.createElement('div');d.className='entry';const title=document.createElement('strong');title.textContent=m.role;const p=document.createElement('p');try{p.textContent=JSON.parse(m.content).summary}catch{p.textContent=m.content}d.append(title,p);el('messages').append(d)});
+el('events').replaceChildren();(data.events||[]).forEach(e=>{const d=document.createElement('div');d.className='entry';d.textContent=`${e.kind} | ${e.detail}`;el('events').append(d)})}
+async function act(fn){try{await fn()}catch(e){el('status').textContent=e.message}}
+async function history(){const list=await api(`/api/projects/${project}/runs`);el('history').replaceChildren();list.forEach(r=>{const b=document.createElement('button');b.textContent=`${r.state} | ${r.objective.slice(0,40)}`;b.onclick=()=>act(async()=>show(await api(`/api/projects/${project}/runs/${r.id}`)));el('history').append(b)})}
+async function projects(){const list=await api('/api/projects');el('projects').replaceChildren();list.forEach(p=>{const b=document.createElement('button');b.textContent=p.name;b.onclick=()=>act(async()=>{project=p.id;await history()});el('projects').append(b)})}
+el('load').onclick=()=>act(projects);
+el('create').onclick=()=>act(async()=>{const p=await api('/api/projects','POST',{name:el('name').value});project=p.id;show(await api(`/api/projects/${p.id}/runs`,'POST',{objective:el('objective').value,roles:el('sequence').value.split(',')}));await projects();await history()});
+el('approve').onclick=()=>act(async()=>{show(await api(`/api/projects/${run.project_id}/runs/${run.id}/approve`,'POST',{approval_id:run.approval_id,digest:run.approval_digest}));await history()});
+el('advance').onclick=()=>act(async()=>{show(await api(`/api/projects/${run.project_id}/runs/${run.id}/advance`,'POST'));await history()});
+el('cancel').onclick=()=>act(async()=>{show(await api(`/api/projects/${run.project_id}/runs/${run.id}/cancel`,'POST'));await history()});
+</script></body></html>
